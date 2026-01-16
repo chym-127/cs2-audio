@@ -280,10 +280,30 @@ class AudioEngine:
             # 从物理麦克风实时读取数据
             try:
                 # exception_on_overflow=False 防止由于读取不及时导致的崩溃
-                data = self.in_stream.read(
+                mic_data = self.in_stream.read(
                     frame_count, exception_on_overflow=False)
-                return (data, pyaudio.paContinue)
+                mic_np = np.frombuffer(mic_data, dtype=np.int16)
+                start = self.file_ptr
+                end = start + frame_count
+                if end > len(self.file_raw_data):
+                    data_chunk = self.file_raw_data[start:]
+                    self.file_ptr = 0
+                    padding = frame_count - len(data_chunk)
+                    data_chunk = np.concatenate(
+                        (data_chunk, self.file_raw_data[:padding]))
+                else:
+                    data_chunk = self.file_raw_data[start:end]
+                    self.file_ptr = end
+                mixed = None
+                if self.file_raw_data.size == 0:
+                    mixed = mic_np.astype(np.int32)
+                else:
+                    mixed = mic_np.astype(np.int32) + \
+                        data_chunk.astype(np.int32)
+                mixed = np.clip(mixed, -32768, 32767).astype(np.int16)
+                return (mixed, pyaudio.paContinue)
             except Exception as e:
+                print(e)
                 # 如果读取失败，返回静音数据，防止爆音
                 return (b'\x00' * frame_count * 2, pyaudio.paContinue)
         elif self.mode == "FILE":
@@ -374,7 +394,7 @@ def on_press(event):
                 is_playing = False
                 engine.stop()
             elif key_name == 'f12':
-                engine.toggle()
+                engine.set_current_audio(None)
 
         if event.event_type == keyboard.KEY_DOWN:
             key_name = event.name
